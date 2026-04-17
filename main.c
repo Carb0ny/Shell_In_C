@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-
+#include <sys/wait.h>
+#include <unistd.h>
+#include <time.h>
+#define _GNU_SOURCE
 
 void shellcode();
 char *read_line(void);
@@ -15,6 +18,7 @@ int main(int argc, char **argv){
 }
 
 void shellcode(){
+    printf("Welcome to Carb0ny's shell in C\n");
     char *line;
     char **args;
     int status;
@@ -59,29 +63,93 @@ char *read_line(void)
 }
 
 #define deli " \t\r\n\a"
+#define tokens_size 1024
 char **split_line(char *line)
 {
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    
+    int buff_size = tokens_size;
     char *token = NULL;
-    char **tokens = malloc(1024);
+    char **tokens = malloc(sizeof(char*)*buff_size);
+    if (!tokens)
+    {
+        fprintf(stderr, "shell: allocation error\n");
+        exit(EXIT_FAILURE);
+    }
     token = strtok(line, deli);
     int position = 0;
     while(token != NULL)
     {
         tokens[position] = token;
         position++;
+        if(position >= buff_size)
+        {
+            buff_size += tokens_size;
+            tokens = realloc(tokens, sizeof(char*)*buff_size);
+            if (!tokens)
+            {
+                fprintf(stderr, "shell: allocation error\n");
+                exit(EXIT_FAILURE);
+            }
+        }
         token = strtok(NULL, deli);
     }
     tokens[position] = NULL;
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double time_taken = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+    printf("Time taken to split line: %f seconds\n", time_taken);
     return tokens;
 }
 
 int execute(char **args)
 {
-    int i = 0;
-    while(args[i])
+    if(args[0] == NULL)
     {
-        printf("%s\n", args[i]);
-        i++;
+        return 1;
+    }
+    if(strcmp(args[0], "exit") == 0)
+    {
+        return 0;
+    }
+    else if(strcmp(args[0], "cd") == 0)
+    {
+        if(args[1] == NULL)
+        {
+            fprintf(stderr, "shell: expected argument to \"cd\"\n");
+        }
+        else
+        {
+            if(chdir(args[1]) != 0)
+            {
+                perror("shell");
+            }
+        }
+    }
+    else if(strcmp(args[0], "help") == 0)
+    {
+        printf("This is Carb0ny's shell in C\n");
+    }
+    else
+    {
+        pid_t pid = fork();
+        if(pid == 0)
+        {
+            if(execvp(args[0], args) == -1)
+            {
+                perror("shell");
+            }
+            exit(EXIT_FAILURE);
+        }
+        else if(pid < 0)
+        {
+            perror("shell");
+        }
+        else
+        {
+            waitpid(pid, NULL, 0);
+            printf("child process %d terminated\n", pid);
+        }
     }
     return 1;
 }
